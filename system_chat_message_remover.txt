@@ -1,0 +1,87 @@
+-- ----------------------------------------------------------------
+-- Why This Script Is Useful
+-- ----------------------------------------------------------------
+-- Any script that sends commands through the chat remote
+-- (SayMessageEvent:FireServer or TextChatService) will trigger
+-- various system messages in the local chat UI. This remover
+-- silently destroys them before you can see them, keeping your
+-- own chat screen clean and uncluttered so you can actually read
+-- what is happening in the game.
+
+-- ----------------------------------------------------------------
+-- System Chat Message Remover
+-- ----------------------------------------------------------------
+
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+local BLOCKED_PHRASES = {
+	"Your message contains whitespace that is not allowed.",
+	"contains whitespace that is not allowed",
+    "You are muted"
+}
+
+local function matchesBlockedText(text: string): boolean
+	for _, phrase in ipairs(BLOCKED_PHRASES) do
+		if string.find(text, phrase, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function destroyMessageElement(label: GuiObject)
+	-- Walk up to the direct message row/frame before reaching scrolling containers.
+	local current: Instance? = label.Parent
+	local target: Instance = label
+
+	while current and current ~= playerGui and current ~= CoreGui do
+		if current:IsA("ScrollingFrame") or current:IsA("ScreenGui") then
+			break
+		end
+		if current:IsA("Frame") or current:IsA("TextButton") or current:IsA("ImageLabel") then
+			target = current
+		end
+		current = current.Parent
+	end
+
+	target.Visible = false
+	target:Destroy()
+end
+
+local function inspectTextInstance(inst: Instance)
+	if not (inst:IsA("TextLabel") or inst:IsA("TextBox")) then
+		return
+	end
+
+	if matchesBlockedText(inst.Text) then
+		destroyMessageElement(inst)
+		return
+	end
+
+	-- Re-check if the label text updates after creation.
+	inst:GetPropertyChangedSignal("Text"):Connect(function()
+		if inst.Parent and matchesBlockedText(inst.Text) then
+			destroyMessageElement(inst)
+		end
+	end)
+end
+
+local function scanRoot(root: Instance)
+	-- Scan existing messages first so old chat entries get removed too.
+	for _, desc in ipairs(root:GetDescendants()) do
+		inspectTextInstance(desc)
+	end
+
+	root.DescendantAdded:Connect(function(desc)
+		inspectTextInstance(desc)
+	end)
+end
+
+scanRoot(playerGui)
+
+pcall(function()
+	scanRoot(CoreGui)
+end)
